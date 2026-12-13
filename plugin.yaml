@@ -1,0 +1,10 @@
+name: gym-tracker
+version: 0.1.0
+description: "Personal exercise log per person: say what you did, it's filed under the right exercise, and you can ask how you're going"
+author: JesseCake
+provides_tools:
+  - gym_log
+  - gym_query
+  - gym_exercises
+provides_hooks:
+  - pre_llm_call

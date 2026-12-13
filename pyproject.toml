@@ -1,0 +1,10 @@
+[project]
+name = "hermes-gym-tracker"
+version = "0.1.0"
+description = "Personal exercise log for Hermes Agent, per person, filed by a small helper"
+requires-python = ">=3.10"
+# Hermes already ships PyYAML; nothing else is needed (storage is the standard library's sqlite3).
+dependencies = ["pyyaml>=6"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
