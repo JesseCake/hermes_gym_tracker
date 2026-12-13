@@ -10,7 +10,8 @@ Tables
   and any of weight (kg), reps, sets, distance (km), duration (s). Each keeps the exercise it was first
   filed under and the name that was used, so merges and splits can be put right later.
 - ``measurements``: body weight and the like, if someone gives them.
-- ``changes``: renames, merges, splits and deletions, each with what's needed to undo it.
+- ``workouts``: a name for a day's workout ("Workout B", "Leg day"), if the person gives one.
+- ``changes``: renames, merges, splits, deletions and workout names, each with what's needed to undo it.
 
 Everything is per person: one person's exercises, merges and log never touch another's.
 """
@@ -52,6 +53,9 @@ CREATE TABLE IF NOT EXISTS measurements (
 CREATE TABLE IF NOT EXISTS changes (
     id INTEGER PRIMARY KEY, person TEXT NOT NULL, at TEXT NOT NULL, action TEXT NOT NULL,
     summary TEXT NOT NULL, undo TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS workouts (
+    person TEXT NOT NULL, day TEXT NOT NULL, name TEXT NOT NULL, key TEXT NOT NULL,
+    PRIMARY KEY (person, day));
 CREATE INDEX IF NOT EXISTS entries_by_exercise ON entries (person, exercise, day);
 CREATE INDEX IF NOT EXISTS entries_by_day ON entries (person, day);
 CREATE INDEX IF NOT EXISTS measurements_by_kind ON measurements (person, kind, day);
@@ -82,6 +86,13 @@ def name_key(name: str) -> str:
     ``"Chest Flys"`` and ``"chest-fly"`` both give ``"chest fly"``."""
     words = re.findall(r"[a-z0-9]+", (name or "").lower().replace("&", " and "))
     return " ".join(_singular(w) for w in words if w not in _FILLER)
+
+
+def workout_key(name: str) -> str:
+    """How workout names are compared: "Workout B", "workout b" and "B" are one name."""
+    key = name_key(name)
+    short = " ".join(w for w in key.split() if w not in ("workout", "session"))
+    return short or key
 
 
 def tidy_name(name: str) -> str:
@@ -265,6 +276,38 @@ class Store:
         """The days with anything logged (an exercise, or just "I exercised"), oldest first."""
         return sorted({e["day"] for e in self.entries(person, since=since, until=until)})
 
+    # ── workout names ───────────────────────────────────────────────────
+
+    def workout_name(self, person: str, day: str) -> Optional[str]:
+        rows = self._q("SELECT name FROM workouts WHERE person=? AND day=?", (person, day))
+        return rows[0]["name"] if rows else None
+
+    def name_workout(self, person: str, day: date, name: str) -> Optional[str]:
+        """Name a day's workout; returns the name it had before, if any."""
+        name = " ".join(w.upper() if len(w) == 1 else w for w in tidy_name(name).split(" "))   # "Workout B"
+        if not workout_key(name):
+            raise GymError("a workout needs a name")
+        # A name used before keeps its first spelling ("workout b" and "B" both become "Workout B").
+        earlier = self._q("SELECT name FROM workouts WHERE person=? AND key=? ORDER BY day LIMIT 1",
+                          (person, workout_key(name)))
+        name = earlier[0]["name"] if earlier else name
+        old = self.workout_name(person, day.isoformat())
+        with self._lock, self.db:
+            self.db.execute("INSERT OR REPLACE INTO workouts (person, day, name, key) VALUES (?,?,?,?)",
+                            (person, day.isoformat(), name, workout_key(name)))
+            self._record(person, "workout", f"named the workout on {day.isoformat()} {name}",
+                         {"day": day.isoformat(), "old": old})
+        return old
+
+    def days_named(self, person: str, name: str) -> list[str]:
+        """The days whose workout has this name, oldest first."""
+        return [r["day"] for r in self._q("SELECT day FROM workouts WHERE person=? AND key=? ORDER BY day",
+                                          (person, workout_key(name)))]
+
+    def workout_names(self, person: str) -> list[str]:
+        return [r["name"] for r in self._q("SELECT name, MAX(day) d FROM workouts WHERE person=? GROUP BY key "
+                                           "ORDER BY d DESC", (person,))]
+
     # ── measurements ────────────────────────────────────────────────────
 
     def measure(self, person: str, kind: str, value: float, unit: str, day: date, said: str = "",
@@ -400,6 +443,12 @@ class Store:
             elif action == "category":
                 self.db.execute("UPDATE exercises SET category=?, kind=? WHERE id=?",
                                 (data["category"], data["kind"], data["exercise"]))
+            elif action == "workout":
+                if data["old"]:
+                    self.db.execute("UPDATE workouts SET name=?, key=? WHERE person=? AND day=?",
+                                    (data["old"], workout_key(data["old"]), person, data["day"]))
+                else:
+                    self.db.execute("DELETE FROM workouts WHERE person=? AND day=?", (person, data["day"]))
             elif action == "delete":
                 self.db.execute("UPDATE entries SET deleted=0 WHERE person=? AND id=?", (person, data["entry"]))
             self.db.execute("UPDATE changes SET undone=1 WHERE id=?", (change["id"],))

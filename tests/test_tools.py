@@ -65,3 +65,17 @@ def test_someone_who_says_who_they_are_is_logged_for(gym, helper, monkeypatch):
     tools.on_turn(session_id="s5", user_message="Dean and I did yoga", platform="supernova_satellite")
     out = json.loads(tools.gym_log({"said": "did yoga"}, session_id="s5"))
     assert out["error"].startswith("NOT LOGGED: nobody has been recognised")
+
+
+
+def test_a_workout_name_must_come_from_them(gym, helper, monkeypatch):
+    monkeypatch.setattr(tools, "tracker", lambda: gym)
+    monkeypatch.setattr(tools, "profile", lambda: "default")
+    tools.on_turn(session_id="s6", user_message="did 100 on squats", platform="cli")
+    helper.answers.append({"entries": [{"exercise": "Squat", "weight": 100}]})
+    tools.gym_log({"said": "did 100 on squats"}, session_id="s6")
+    out = json.loads(tools.gym_log({"said": "", "action": "name_workout", "workout_name": "Leg day"}, session_id="s6"))
+    assert out["error"].startswith("NOT LOGGED: they didn't call it Leg day")
+    tools.on_turn(session_id="s6", user_message="call that workout B", platform="cli")
+    out = json.loads(tools.gym_log({"said": "", "action": "name_workout", "workout_name": "Workout B"}, session_id="s6"))
+    assert out["say"] == "Named today's workout Workout B."

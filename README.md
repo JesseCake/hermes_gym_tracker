@@ -10,11 +10,12 @@ any agent you talk to. It's filed under the right exercise, and you can ask how 
 >
 > "Rode 22 km yesterday." · "Went to the gym this morning." · "I weighed 82 kilos today."
 >
-> "Actually that was 80, not 75." · "Scratch that."
+> "Actually that was 80, not 75." · "Scratch that." · "Call that workout B." · "Name Tuesday's workout leg day."
 >
 > "The pec deck is the same as chest fly." · "Call it incline press from now on." · "Undo that."
 >
-> "What was my last workout?" · "What did I do on Tuesday?" · "How are my chest flys going?" · "How many days did I train this month?" · "How far did I ride this week?"
+> "What was my last workout?" · "What was the workout 2 times ago?" · "When did I last do workout B?" ·
+> "Can I have last week's workouts?" · "What did I do on Tuesday?" · "How are my chest flys going?" · "How many days did I train this month?" · "How far did I ride this week?"
 
 ## What you get
 
@@ -121,6 +122,15 @@ setting. A helper call takes a few seconds; a known exercise adds nothing.
   - **"No, pec deck is its own thing"** splits it: entries logged under that name move back to their
     own exercise.
 
+### Workouts
+
+A workout is a day: everything logged that day, grouped by exercise. You can name it at the end ("call
+that workout B", through `gym_log`) or later ("name Tuesday's workout leg day, and the one before B",
+through `gym_exercises`, whose helper sees your recent workouts by day). A workout only gets a name you
+gave: one the agent makes up is refused. "Workout B", "workout b" and "B" are one name. Renaming a day is fine, and "undo that"
+reverts it. Named workouts can then be found by name ("when did I last do B?"), with the B before it
+alongside to compare.
+
 ### Questions
 
 `gym_query` answers from the log; the model only puts it into words.
@@ -128,7 +138,8 @@ setting. A helper call takes a few seconds; a known exercise adds nothing.
 | `what` | Gives |
 | --- | --- |
 | `summary` (default) | One exercise: times done, first and last, best ever, trend. Everything: days exercised, exercises done, streak |
-| `workout` | The last workout: everything done on the latest day exercised, grouped by exercise with each set, what changed against earlier days, and the workout before. With a period (`yesterday`, `tuesday`, `2026-12-03`, `last week`), the latest day in it |
+| `workout` | One workout: everything done that day, grouped by exercise with each set, its name, what changed against earlier days, and the workout before. The last one by default; `ago: 2` for the one before; `workout: "B"` for the latest one with that name (and the B before it, to compare); a period (`yesterday`, `tuesday`, `2026-12-03`) for a day |
+| `workouts` | Every workout in a period (default the last 7 days; `last week`, `this month`…), one block per day: name, and each exercise's sets. `workout` narrows it to one name |
 | `history` | Entries in a period |
 | `best` | Personal bests (weight, distance, time, reps) and when |
 | `days` | Days exercised in a period, the current streak, the last day |
@@ -166,7 +177,8 @@ the agent not to. For a real barrier, leave the terminal and code tools off the 
 | `aliases` | Every name that leads to an exercise, its own included, compared lowercase and singular |
 | `entries` | Day, exercise (none for "I exercised"), weight kg, reps, sets, distance km, duration s, the words said, where they were said, and the name used, so a split knows what to move |
 | `measurements` | Day, kind (body weight, waist…), value, unit |
-| `changes` | Each rename, merge, split and deletion, with what's needed to undo it |
+| `workouts` | A name for a day's workout, if given |
+| `changes` | Each rename, merge, split, deletion and workout name, with what's needed to undo it |
 
 Set `GYM_TRACKER_DIR` to keep the data somewhere else. Set it in the gateway's environment if the
 agents run in the gateway.

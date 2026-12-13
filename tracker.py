@@ -111,6 +111,8 @@ def day_words(day: str, ref: date) -> str:
     return d.strftime("%a %-d %b") if (ref - d).days < 300 else d.strftime("%-d %b %Y")
 
 
+_COUNT_WORDS = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+                "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14}
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
@@ -128,9 +130,10 @@ def parse_day(text: Any, ref: date) -> Optional[date]:
         return ref
     if t in ("yesterday", "last night"):
         return ref - timedelta(days=1)
-    m = re.fullmatch(r"(\d+) days? ago", t)
-    if m:
-        return ref - timedelta(days=int(m.group(1)))
+    m = re.fullmatch(r"(\d+|[a-z]+) (day|week)s? ago", t)
+    if m and (m.group(1).isdigit() or m.group(1) in _COUNT_WORDS):
+        n = int(m.group(1)) if m.group(1).isdigit() else _COUNT_WORDS[m.group(1)]
+        return ref - timedelta(days=n * (7 if m.group(2) == "week" else 1))
     m = re.fullmatch(r"(?:last |on )?(\w+day)", t)
     if m and m.group(1) in _WEEKDAYS:
         back = (ref.weekday() - _WEEKDAYS.index(m.group(1))) % 7 or 7
@@ -443,6 +446,25 @@ class Tracker:
             out["left_out"] = ctx["left_out"]
         return out
 
+    def name_workout(self, person: Person, name: str, when: str = "") -> dict:
+        """Name a day's workout ("call that workout B"): the given day, or the latest one."""
+        ref = today()
+        if when:
+            day = parse_day(when, ref)
+            if day is None or day > ref:
+                raise GymError(f"couldn't use the day {when!r}")
+            if not self.store.days(person.id, day, day):
+                raise GymError(f"nothing is logged for {day_words(day.isoformat(), ref)}, so there's no workout to name")
+        else:
+            days = self.store.days(person.id, until=ref)
+            if not days:
+                raise GymError("nothing is logged yet, so there's no workout to name")
+            day = date.fromisoformat(days[-1])
+        old = self.store.name_workout(person.id, day, name)
+        new = self.store.workout_name(person.id, day.isoformat())
+        say = f"Named {day_words(day.isoformat(), ref)}'s workout {new}" + (f" (it was {old})" if old and old != new else "") + "."
+        return {"named": {"day": day.isoformat(), "name": new}, "say": say[:1].upper() + say[1:]}
+
     def delete_last(self, person: Person) -> dict:
         """Take the person's most recent entry out of the log ("scratch that"); undo brings it back."""
         last = self.store.last_entry(person.id)
@@ -470,7 +492,14 @@ class Tracker:
         if self.ask is None:
             raise GymError("the filing helper isn't available")
         exercises = self.store.exercises(person.id)
-        answer = helper.manage(self.ask, request, exercises, asked=asked, day=today())
+        ref = today()
+        recent = []
+        for d in self.store.days(person.id, ref - timedelta(days=27), ref):
+            done = self._day(person, d, ref, brief=True)
+            recent.append(f"- {d} ({date.fromisoformat(d).strftime('%a')}, {day_words(d, ref)}): "
+                          + ", ".join(e["exercise"] for e in done["exercises"])
+                          + (f" [named {done['name']}]" if done.get("name") else ""))
+        answer = helper.manage(self.ask, request, exercises, asked=asked, day=ref, workouts="\n".join(recent))
         if answer is None:
             raise GymError("couldn't work out what to change; ask them to say it another way")
         actions = [a for a in answer.get("actions") or [] if isinstance(a, dict)]
@@ -486,6 +515,12 @@ class Tracker:
         done, problems = [], []
         for action in actions:
             try:
+                if action.get("do") == "name_workout":
+                    name = str(action.get("name") or "")
+                    if not said_name(name, f"{request} {asked}"):
+                        raise GymError(f"{name or 'that name'} isn't a name they gave")
+                    done.append(self.name_workout(person, name, str(action.get("day") or ""))["say"].rstrip("."))
+                    continue
                 done.append(self._apply(person, action))
             except GymError as exc:
                 problems.append(str(exc))
@@ -566,14 +601,14 @@ class Tracker:
     # ── questions ───────────────────────────────────────────────────────
 
     def query(self, viewer: Optional[Person], *, person: str = "", exercise: str = "", what: str = "summary",
-              period: str = "") -> dict:
+              period: str = "", ago: int = 1, workout: str = "") -> dict:
         """Answer a question about someone's log (their own unless ``person`` names another, or
         "everyone" to compare). Others' logs only if they share them."""
         targets = self._targets(viewer, person)
         what = (what or "summary").strip().lower()
         if len(targets) == 1:
-            return {"person": targets[0].name, **self._query_one(targets[0], exercise, what, period)}
-        return {"compare": {p.name: self._query_one(p, exercise, what, period) for p in targets}}
+            return {"person": targets[0].name, **self._query_one(targets[0], exercise, what, period, ago, workout)}
+        return {"compare": {p.name: self._query_one(p, exercise, what, period, ago, workout) for p in targets}}
 
     def _targets(self, viewer: Optional[Person], person: str) -> list[Person]:
         if (person or "").strip().lower() in ("everyone", "all", "everybody", "household", "us"):
@@ -595,7 +630,8 @@ class Tracker:
             raise GymError("don't know who's asking: ask their name, then ask again with person set to it")
         return [viewer]
 
-    def _query_one(self, person: Person, exercise: str, what: str, period: str) -> dict:
+    def _query_one(self, person: Person, exercise: str, what: str, period: str, ago: int = 1,
+                   workout: str = "") -> dict:
         ref = today()
         ex = None
         if exercise and what != "measurements":
@@ -607,7 +643,9 @@ class Tracker:
         if what == "exercises":
             return self.exercise_list(person)
         if what in ("workout", "last", "session"):
-            return self._workout(person, period, ref)
+            return self._workout(person, period, ref, ago=ago, name=workout)
+        if what == "workouts":
+            return self._workouts(person, period, ref, name=workout)
         if what == "measurements":
             since, until, words = parse_period(period, ref)
             rows = self.store.measurements(person.id, exercise or None, since=since)
@@ -633,7 +671,7 @@ class Tracker:
             since, until, words = parse_period(period, ref, default=30)
             return {"period": words, **self._totals(person, ex, since, until)}
         if what != "summary":
-            raise GymError("what is one of summary, workout, history, best, days, totals, measurements, exercises")
+            raise GymError("what is one of summary, workout, workouts, history, best, days, totals, measurements, exercises")
         since, until, words = parse_period(period, ref, default=None if ex else 30)
         if ex:
             return self._summary(person, ex, since, until, words)
@@ -649,14 +687,44 @@ class Tracker:
                 "days_each_exercise_was_done": {k: len(v) for k, v in days_each.items()},
                 "streak_days": _streak(self.store.days(person.id), ref)}
 
-    def _workout(self, person: Person, period: str, ref: date) -> dict:
-        """One workout: the latest day with anything logged (in ``period``, if given), everything done that
-        day grouped by exercise, in the order it was logged, with what changed against earlier days."""
+    def _workout(self, person: Person, period: str, ref: date, ago: int = 1, name: str = "") -> dict:
+        """One workout: the latest day with anything logged (``ago`` 2 for the one before, and so on; in
+        ``period`` or with the workout ``name``, if given), everything done that day grouped by exercise
+        in the order it was logged, with what changed against earlier days."""
         since, until = (parse_period(period, ref)[:2] if period else (None, ref))
         days = self.store.days(person.id, since, until)
-        if not days:
-            return {"workout": None, "note": "nothing logged" + (f" for {period}" if period else "")}
-        day = days[-1]
+        if name:
+            named = set(self.store.days_named(person.id, name))
+            days = [d for d in days if d in named]
+            if not days:
+                known = self.store.workout_names(person.id)
+                return {"workout": None, "note": f"no workout called {name}"
+                        + (f"; their workouts are called: {', '.join(known)}" if known else "; no workouts are named yet")}
+        ago = max(1, int(ago or 1))
+        if len(days) < ago:
+            return {"workout": None, "note": "nothing logged" + (f" for {period}" if period else "")
+                    + (f" (only {len(days)} workouts)" if days and ago > 1 else "")}
+        day = days[-ago]
+        out = self._day(person, day, ref)
+        if out.get("name"):
+            same = [d for d in self.store.days_named(person.id, out["name"]) if d < day]
+            if same:
+                out[f"{out['name']} before that"] = {"day": same[-1], "when": day_words(same[-1], ref),
+                                                     "exercises": self._day(person, same[-1], ref, brief=True)["exercises"]}
+        return out
+
+    def _workouts(self, person: Person, period: str, ref: date, name: str = "") -> dict:
+        """Every workout in a period (default the last 7 days), oldest first, each grouped by exercise."""
+        since, until, words = parse_period(period, ref, default=7)
+        days = self.store.days(person.id, since, until)
+        if name:
+            named = set(self.store.days_named(person.id, name))
+            days = [d for d in days if d in named]
+        return {"period": words, "count": len(days),
+                "workouts": [self._day(person, d, ref, brief=True) for d in days[-14:]]}
+
+    def _day(self, person: Person, day: str, ref: date, brief: bool = False) -> dict:
+        """A day's workout: its name, and each exercise with its sets (and, unless ``brief``, what changed)."""
         rows = self.store.entries(person.id, since=date.fromisoformat(day), until=date.fromisoformat(day))
         groups: dict[Optional[int], list[dict]] = {}
         for e in rows:
@@ -670,11 +738,20 @@ class Tracker:
             ex = self.store.exercise(person.id, exercise_id)
             item: dict[str, Any] = {"exercise": ex["name"] if ex else "?",
                                     "did": [d for d in (describe(e) for e in group) if d] or ["done"]}
+            if brief:
+                exercises.append(item)
+                continue
             changes = self.progress(person, exercise_id, day, group)
             if changes:
                 item["changes"] = changes
             exercises.append(item)
-        out: dict[str, Any] = {"day": day, "when": day_words(day, ref), "exercises": exercises}
+        out: dict[str, Any] = {"day": day, "when": day_words(day, ref)}
+        name = self.store.workout_name(person.id, day)
+        if name:
+            out["name"] = name
+        out["exercises"] = exercises
+        if brief:
+            return out
         measures = [m for m in self.store.measurements(person.id) if m["day"] == day]
         if measures:
             out["measurements"] = [f"{m['kind']} {m['value']:g} {m['unit']}" for m in measures]
@@ -767,6 +844,14 @@ class Tracker:
                              "", "", "", "", "" if m["unit"] == "kg" else f"{m['value']:g} {m['unit']}", m["said"] or "",
                              m["source"] or ""])
         return out.getvalue()
+
+
+def said_name(name: str, text: str) -> bool:
+    """Whether a workout name was in what they said: "Workout B" counts if "B" (or "workout b") was said."""
+    from .store import workout_key
+    key = workout_key(name).split()
+    words = name_key(text).split()
+    return bool(key) and any(words[i:i + len(key)] == key for i in range(len(words)))
 
 
 def _question(text: str) -> dict:

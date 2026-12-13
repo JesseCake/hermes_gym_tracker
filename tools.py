@@ -33,8 +33,10 @@ TOOLS = [
             "80 on leg press\"), cardio (\"rode 22 km\", \"20 minutes on the rower\"), body weight, or just that "
             "they exercised (\"went to the gym\"). Pass their words in said; the exercise is matched to the ones "
             "they already have (or made new) for you. Weights are kg unless they say pounds; today unless they "
-            "give a day. Also fixes the last entry (action fix_last, with the corrected fields) or deletes it "
-            "(action delete_last, \"scratch that\"). Reply with the result's say line."),
+            "give a day. Also fixes the last entry (action fix_last, with the corrected fields), deletes it "
+            "(action delete_last, \"scratch that\"), or names the workout they just did when they ask "
+            "(action name_workout with their workout_name, \"call that workout B\"; for other days use "
+            "gym_exercises). Reply with the result's say line."),
         "parameters": {
             "type": "object",
             "properties": {
@@ -48,8 +50,9 @@ TOOLS = [
                 "distance_unit": {"type": "string", "enum": ["km", "m", "mi"]},
                 "minutes": {"type": "number"},
                 "when": {"type": "string", "description": "Only if not today: 'yesterday', 'tuesday' or YYYY-MM-DD."},
-                "action": {"type": "string", "enum": ["log", "fix_last", "delete_last"],
-                           "description": "log (default), fix_last or delete_last."},
+                "action": {"type": "string", "enum": ["log", "fix_last", "delete_last", "name_workout"],
+                           "description": "log (default), fix_last, delete_last or name_workout."},
+                "workout_name": {"type": "string", "description": "For name_workout: e.g. 'Workout B', 'Leg day'."},
                 "person": {"type": "string",
                            "description": "Only when logging for someone else, or when you don't know who's "
                                           "speaking: their name."},
@@ -60,8 +63,9 @@ TOOLS = [
     {
         "name": "gym_query",
         "description": (
-            "Answer questions about someone's exercise log: their last workout (workout: everything done that "
-            "day, grouped by exercise; a period picks another day, e.g. 'yesterday' or 'tuesday'), how an "
+            "Answer questions about someone's exercise log: one workout (workout: a day's exercises grouped, "
+            "with its name; ago 2 for the one before last, workout to find a named one like 'B', period for a "
+            "day like 'tuesday'), several (workouts: e.g. last week's, each grouped by day), how an "
             "exercise is going (summary: last, best, trend), history, personal bests, days exercised and streak, totals (km, time, sessions, kg lifted), "
             "body measurements, or their list of exercises. Their own log unless person names someone who "
             "shares theirs, or 'everyone' to compare."),
@@ -69,13 +73,15 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "what": {"type": "string",
-                         "enum": ["summary", "workout", "history", "best", "days", "totals", "measurements", "exercises"]},
+                         "enum": ["summary", "workout", "workouts", "history", "best", "days", "totals", "measurements", "exercises"]},
                 "exercise": {"type": "string",
                              "description": "One exercise (any name they use for it), or for measurements the "
                                             "kind ('body weight'). Leave out for everything."},
                 "period": {"type": "string",
                            "description": "week, month, year, all, this week, last month, 'last 3 months', "
                                           "'since 2026-11-01'..."},
+                "ago": {"type": "integer", "description": "For workout: 1 the last (default), 2 the one before..."},
+                "workout": {"type": "string", "description": "A workout's name, e.g. 'B' or 'Leg day'."},
                 "person": {"type": "string", "description": "Someone else's name, or 'everyone'. Leave out for theirs."},
             },
         },
@@ -83,7 +89,8 @@ TOOLS = [
     {
         "name": "gym_exercises",
         "description": (
-            "Sort out exercise names in someone's log when they ask: rename one, merge two that are the same "
+            "Sort out names in someone's log when they ask: name workouts (\"call Tuesday's workout B\", "
+            "\"name the one from two days ago leg day\"), rename an exercise, merge two that are the same "
             "(\"pec deck is just chest fly\"), split one apart, add another name for one, change a category, or "
             "undo the last change. Pass their words as request. If the result has a question, ask them it word "
             "for word, then call again with their answer as request and the question as asked. With no request "
@@ -269,6 +276,13 @@ def gym_log(args: dict, session_id: str) -> dict:
     action = (args.get("action") or "log").strip().lower()
     if action == "delete_last":
         return t.delete_last(person)
+    if action == "name_workout":
+        name = str(args.get("workout_name") or "")
+        from .tracker import said_name
+        if shared_sessions().lookup(session_id) is not None and not said_name(name, shared_sessions().words(session_id)):
+            raise GymError(f"they didn't call it {name or 'anything'}: only name a workout when they ask, with "
+                           "the name they give")
+        return t.name_workout(person, name, str(args.get("when") or ""))
     fields = dict(exercise=str(args.get("exercise") or ""), weight=_num(args.get("weight")),
                   weight_unit=str(args.get("weight_unit") or ""), reps=_num(args.get("reps")),
                   sets=_num(args.get("sets")), distance=_num(args.get("distance")),
@@ -285,7 +299,8 @@ def gym_query(args: dict, session_id: str) -> dict:
     t = tracker()
     speaker, _ = current(session_id)
     return t.query(speaker, person=str(args.get("person") or ""), exercise=str(args.get("exercise") or ""),
-                   what=str(args.get("what") or "summary"), period=str(args.get("period") or ""))
+                   what=str(args.get("what") or "summary"), period=str(args.get("period") or ""),
+                   ago=int(_num(args.get("ago")) or 1), workout=str(args.get("workout") or ""))
 
 
 @_reply

@@ -170,6 +170,11 @@ class Sessions:
         names = {person.name.lower(), person.id.replace("-", " "), person.name.split()[0].lower()}
         return any(re.search(rf"\b{re.escape(n)}\b", said) for n in names if n)
 
+    def words(self, session_id: str) -> str:
+        """Everything the people in this conversation have said (the last 20 messages)."""
+        with self._lock:
+            return " ".join(self._words.get(session_id or "", []))
+
     def introduced(self, session_id: str, people: list[Person]) -> Optional[Person]:
         """The one person who said who they are in this conversation ("it's Dean", "this is Dean",
         "I'm Dean", "Dean here"), latest first. None if nobody did, or it's unclear."""

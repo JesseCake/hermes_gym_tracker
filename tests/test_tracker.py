@@ -287,3 +287,60 @@ def test_last_workout_is_one_day_grouped_by_exercise(gym, jesse, helper):
     overview = gym.query(jesse)                        # the default answer includes the last workout
     assert overview["last_workout"]["day"] == w["day"]
     assert overview["days_each_exercise_was_done"] == {"Chest fly": 2, "Rowing": 1}
+
+
+
+def _three_days(gym, jesse, helper):
+    ref = store.today()
+    plan = [(4, [("Squat", 100), ("Leg press", 150)]), (2, [("Bench press", 80), ("Chest fly", 70)]),
+            (0, [("Squat", 105), ("Leg press", 160)])]
+    for days_ago, items in plan:
+        day = str(ref - timedelta(days=days_ago))
+        helper.answers.append({"entries": [{"exercise": n, "weight": w, "date": day} for n, w in items]})
+        gym.log(jesse, " and ".join(f"{w} on {n}" for n, w in items), when=day)
+    return ref
+
+
+def test_naming_workouts_and_finding_them_again(gym, jesse, helper):
+    ref = _three_days(gym, jesse, helper)
+    assert gym.name_workout(jesse, "Workout A", when="4 days ago")["say"].startswith("Named ")
+    gym.name_workout(jesse, "Workout B", when="2 days ago")
+    out = gym.name_workout(jesse, "workout a")            # no day: the latest workout, today
+    assert out["say"] == "Named today's workout Workout A."
+    last = gym.query(jesse, what="workout")
+    assert last["name"] == "Workout A" and [e["exercise"] for e in last["exercises"]] == ["Squat", "Leg press"]
+    assert last["Workout A before that"]["day"] == str(ref - timedelta(days=4))
+    assert gym.query(jesse, what="workout", ago=2)["name"] == "Workout B"
+    found = gym.query(jesse, what="workout", workout="B")
+    assert found["day"] == str(ref - timedelta(days=2))
+    assert gym.query(jesse, what="workout", workout="C")["note"].endswith("Workout A, Workout B")
+    week = gym.query(jesse, what="workouts", period="week")
+    assert week["count"] == 3
+    assert week["workouts"][1] == {"day": str(ref - timedelta(days=2)), "when": tracker.day_words(str(ref - timedelta(days=2)), ref),
+                                   "name": "Workout B", "exercises": [{"exercise": "Bench press", "did": ["80 kg"]},
+                                                                      {"exercise": "Chest fly", "did": ["70 kg"]}]}
+
+
+def test_renaming_a_workout_can_be_undone(gym, jesse, helper):
+    _three_days(gym, jesse, helper)
+    gym.name_workout(jesse, "Leg day")
+    assert gym.name_workout(jesse, "Workout A")["say"] == "Named today's workout Workout A (it was Leg day)."
+    helper.answers.append({"actions": [{"do": "undo"}]})
+    gym.manage(jesse, "undo that")
+    assert gym.query(jesse, what="workout")["name"] == "Leg day"
+    with pytest.raises(GymError, match="nothing is logged"):
+        gym.name_workout(jesse, "Rest", when="yesterday")
+
+
+
+def test_naming_earlier_workouts_through_the_helper(gym, jesse, helper):
+    ref = _three_days(gym, jesse, helper)
+    four, two = str(ref - timedelta(days=4)), str(ref - timedelta(days=2))
+    helper.answers.append({"actions": [{"do": "name_workout", "day": four, "name": "Workout A"},
+                                       {"do": "name_workout", "day": two, "name": "Workout B"},
+                                       {"do": "name_workout", "day": str(ref), "name": "Leg day"}]})
+    out = gym.manage(jesse, "name the workout from four days ago workout A, and two days ago workout B")
+    assert len(out["done"]) == 2 and out["problems"] == ["Leg day isn't a name they gave"]
+    assert "Squat" in helper.sent[-1][1]["content"] and four in helper.sent[-1][1]["content"]
+    assert gym.query(jesse, what="workout", workout="b")["day"] == two
+    assert tracker.parse_day("four days ago", ref) == ref - timedelta(days=4)

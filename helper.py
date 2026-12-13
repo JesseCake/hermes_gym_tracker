@@ -55,9 +55,9 @@ than today.
 
 Body weight, waist and the like go in "measurements" (unit kg, lb, cm, in or %), not "entries"."""
 
-MANAGE_RULES = f"""You look after the exercise names in a household gym tracker, for one person. They asked to
+MANAGE_RULES = f"""You look after the names in a household gym tracker, for one person. They asked to
 rename an exercise, merge two, split one apart, add or remove another name for one, change a
-category, or undo the last change. You get their exercises with a summary of each one's log. Answer
+category, name a workout, or undo the last change. You get their exercises with a summary of each one's log. Answer
 with JSON only, no other text:
 
 {{"actions": [ ... ], "question": null}}
@@ -69,7 +69,12 @@ Actions (use the exercises' exact names):
   {{"do": "alias", "exercise": "Chest fly", "alias": "flys"}}       another name that means this exercise
   {{"do": "unalias", "exercise": "Chest fly", "alias": "flys"}}
   {{"do": "category", "exercise": "Rowing", "category": "cardio", "kind": "cardio"}}
+  {{"do": "name_workout", "day": "2026-12-10", "name": "Workout B"}} name the workout on that day
   {{"do": "undo"}}                                                  undo their last change
+
+A workout is everything done on one day; their recent workouts are listed by day. Use the name they gave,
+as they said it, and work out the day from what they said (today, two days ago, Tuesday...). Never
+make up a workout name.
 
 Categories: {", ".join(CATEGORIES)}. Kinds: {", ".join(KINDS)}.
 
@@ -160,9 +165,12 @@ def file_log(ask: Ask, said: str, day: date, exercises: list[dict], hint: Option
     return answer
 
 
-def manage(ask: Ask, request: str, exercises: list[dict], asked: str = "", day: Optional[date] = None) -> Optional[dict]:
+def manage(ask: Ask, request: str, exercises: list[dict], asked: str = "", day: Optional[date] = None,
+           workouts: str = "") -> Optional[dict]:
     """Ask the helper what a naming request means. Returns ``{"actions": [...], "question": ...}`` or None."""
     user = [_today_line(day or date.today()), "Their exercises:", catalogue(exercises, detailed=True)]
+    if workouts:
+        user += ["Their recent workouts:", workouts]
     if asked:
         user.append(f"You asked them: {asked!r}")
         user.append(f"They answered: {request!r}")
