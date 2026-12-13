@@ -14,7 +14,7 @@ any agent you talk to. It's filed under the right exercise, and you can ask how 
 >
 > "The pec deck is the same as chest fly." · "Call it incline press from now on." · "Undo that."
 >
-> "How are my chest flys going?" · "How many days did I train this month?" · "How far did I ride this week?"
+> "What was my last workout?" · "What did I do on Tuesday?" · "How are my chest flys going?" · "How many days did I train this month?" · "How far did I ride this week?"
 
 ## What you get
 
@@ -128,6 +128,7 @@ setting. A helper call takes a few seconds; a known exercise adds nothing.
 | `what` | Gives |
 | --- | --- |
 | `summary` (default) | One exercise: times done, first and last, best ever, trend. Everything: days exercised, exercises done, streak |
+| `workout` | The last workout: everything done on the latest day exercised, grouped by exercise with each set, what changed against earlier days, and the workout before. With a period (`yesterday`, `tuesday`, `2026-12-03`, `last week`), the latest day in it |
 | `history` | Entries in a period |
 | `best` | Personal bests (weight, distance, time, reps) and when |
 | `days` | Days exercised in a period, the current streak, the last day |

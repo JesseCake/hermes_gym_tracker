@@ -177,6 +177,9 @@ def parse_period(text: Optional[str], ref: date, default: Optional[int] = None) 
     m = re.fullmatch(r"(\d{4}-\d\d-\d\d)\s*(?:\.\.|to|-)\s*(\d{4}-\d\d-\d\d)", t)
     if m:
         return date.fromisoformat(m.group(1)), date.fromisoformat(m.group(2)), f"{m.group(1)} to {m.group(2)}"
+    one = parse_day(t, ref)                            # a single day: "2026-12-03", "tuesday"
+    if one is not None:
+        return one, one, one.isoformat()
     raise GymError(f"couldn't read the period {text!r}: try week, month, this month, last 3 months or all")
 
 
@@ -603,6 +606,8 @@ class Tracker:
                                + (f"; they have: {', '.join(names)}" if names else "; nothing is logged yet"))
         if what == "exercises":
             return self.exercise_list(person)
+        if what in ("workout", "last", "session"):
+            return self._workout(person, period, ref)
         if what == "measurements":
             since, until, words = parse_period(period, ref)
             rows = self.store.measurements(person.id, exercise or None, since=since)
@@ -628,19 +633,55 @@ class Tracker:
             since, until, words = parse_period(period, ref, default=30)
             return {"period": words, **self._totals(person, ex, since, until)}
         if what != "summary":
-            raise GymError("what is one of summary, history, best, days, totals, measurements, exercises")
+            raise GymError("what is one of summary, workout, history, best, days, totals, measurements, exercises")
         since, until, words = parse_period(period, ref, default=None if ex else 30)
         if ex:
             return self._summary(person, ex, since, until, words)
+        # Everything: the last workout in full (the usual question), then the period at a glance.
         rows = self.store.entries(person.id, since=since, until=until)
         names = {e["id"]: e["name"] for e in self.store.exercises(person.id)}
-        counts: dict[str, int] = {}
+        days_each: dict[str, set] = {}
         for e in rows:
             if e["exercise"]:
-                counts[names.get(e["exercise"], "?")] = counts.get(names.get(e["exercise"], "?"), 0) + 1
+                days_each.setdefault(names.get(e["exercise"], "?"), set()).add(e["day"])
         days = sorted({e["day"] for e in rows})
-        return {"period": words, "days_exercised": len(days), "last_day": days[-1] if days else None,
-                "exercises": counts, "streak_days": _streak(self.store.days(person.id), ref)}
+        return {"last_workout": self._workout(person, "", ref), "period": words, "days_exercised": len(days),
+                "days_each_exercise_was_done": {k: len(v) for k, v in days_each.items()},
+                "streak_days": _streak(self.store.days(person.id), ref)}
+
+    def _workout(self, person: Person, period: str, ref: date) -> dict:
+        """One workout: the latest day with anything logged (in ``period``, if given), everything done that
+        day grouped by exercise, in the order it was logged, with what changed against earlier days."""
+        since, until = (parse_period(period, ref)[:2] if period else (None, ref))
+        days = self.store.days(person.id, since, until)
+        if not days:
+            return {"workout": None, "note": "nothing logged" + (f" for {period}" if period else "")}
+        day = days[-1]
+        rows = self.store.entries(person.id, since=date.fromisoformat(day), until=date.fromisoformat(day))
+        groups: dict[Optional[int], list[dict]] = {}
+        for e in rows:
+            groups.setdefault(e["exercise"], []).append(e)
+        exercises = []
+        for exercise_id, group in groups.items():
+            if exercise_id is None:
+                notes = [e["note"] for e in group if e.get("note")]
+                exercises.append({"exercise": "exercised", **({"note": "; ".join(notes)} if notes else {})})
+                continue
+            ex = self.store.exercise(person.id, exercise_id)
+            item: dict[str, Any] = {"exercise": ex["name"] if ex else "?",
+                                    "did": [d for d in (describe(e) for e in group) if d] or ["done"]}
+            changes = self.progress(person, exercise_id, day, group)
+            if changes:
+                item["changes"] = changes
+            exercises.append(item)
+        out: dict[str, Any] = {"day": day, "when": day_words(day, ref), "exercises": exercises}
+        measures = [m for m in self.store.measurements(person.id) if m["day"] == day]
+        if measures:
+            out["measurements"] = [f"{m['kind']} {m['value']:g} {m['unit']}" for m in measures]
+        earlier = self.store.days(person.id, until=date.fromisoformat(day) - timedelta(days=1))
+        if earlier:
+            out["workout_before"] = earlier[-1]
+        return out
 
     def _best(self, person: Person, ex: dict) -> Optional[dict]:
         rows = self.store.entries(person.id, ex["id"])

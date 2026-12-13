@@ -60,15 +60,16 @@ TOOLS = [
     {
         "name": "gym_query",
         "description": (
-            "Answer questions about someone's exercise log: how an exercise is going (summary: last, best, "
-            "trend), history, personal bests, days exercised and streak, totals (km, time, sessions, kg lifted), "
+            "Answer questions about someone's exercise log: their last workout (workout: everything done that "
+            "day, grouped by exercise; a period picks another day, e.g. 'yesterday' or 'tuesday'), how an "
+            "exercise is going (summary: last, best, trend), history, personal bests, days exercised and streak, totals (km, time, sessions, kg lifted), "
             "body measurements, or their list of exercises. Their own log unless person names someone who "
             "shares theirs, or 'everyone' to compare."),
         "parameters": {
             "type": "object",
             "properties": {
                 "what": {"type": "string",
-                         "enum": ["summary", "history", "best", "days", "totals", "measurements", "exercises"]},
+                         "enum": ["summary", "workout", "history", "best", "days", "totals", "measurements", "exercises"]},
                 "exercise": {"type": "string",
                              "description": "One exercise (any name they use for it), or for measurements the "
                                             "kind ('body weight'). Leave out for everything."},

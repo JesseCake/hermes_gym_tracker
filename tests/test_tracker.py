@@ -263,3 +263,27 @@ def test_who_is_talking(gym):
 def test_without_a_registry_the_profile_is_the_person(tmp_path):
     p = people_mod.People(tmp_path / "missing.yaml")
     assert p.resolve("", "cli", "default").id == "default"
+
+
+
+def test_last_workout_is_one_day_grouped_by_exercise(gym, jesse, helper):
+    ref = store.today()
+    two_days = str(ref - timedelta(days=2))
+    helper.answers.append(entry("Chest fly", weight=70, date=two_days))
+    gym.log(jesse, "70 on chest fly two days ago")
+    helper.answers.append({"entries": [
+        {"exercise": "Chest fly", "weight": w, "reps": 10, "date": "yesterday"} for w in (72.5, 75)]
+        + [{"exercise": "Rowing", "category": "cardio", "kind": "cardio", "minutes": 20, "date": "yesterday"}]})
+    gym.log(jesse, "yesterday 10 at 72.5 and 10 at 75 on chest fly, then 20 minutes rowing", when="yesterday")
+    w = gym.query(jesse, what="workout")
+    assert w["when"] == "yesterday" and w["workout_before"] == two_days
+    assert w["exercises"] == [
+        {"exercise": "Chest fly", "did": ["10 reps at 72.5 kg", "10 reps at 75 kg"],
+         "changes": ["new best weight: 75 kg, beating 70 kg"]},
+        {"exercise": "Rowing", "did": ["20 min"], "changes": ["first time logged"]}]
+    earlier = gym.query(jesse, what="workout", period=two_days)
+    assert earlier["day"] == two_days and earlier["exercises"][0]["did"] == ["70 kg"]
+    assert gym.query(jesse, what="workout", period="today")["workout"] is None
+    overview = gym.query(jesse)                        # the default answer includes the last workout
+    assert overview["last_workout"]["day"] == w["day"]
+    assert overview["days_each_exercise_was_done"] == {"Chest fly": 2, "Rowing": 1}
