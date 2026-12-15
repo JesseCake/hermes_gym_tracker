@@ -254,8 +254,8 @@ def test_each_person_has_their_own_exercises(gym, jesse, dean, helper):
 
 def test_who_is_talking(gym):
     p = gym.people
-    assert p.resolve("", "supernova_satellite", "voice", "[Identified by voice: Dean] I did 40 on flys").id == "dean"
-    assert p.resolve("", "supernova_satellite", "voice", "I did 40 on flys") is None
+    assert p.resolve("", "supernova_intercom", "voice", "[Identified by voice: Dean] I did 40 on flys").id == "dean"
+    assert p.resolve("", "supernova_intercom", "voice", "I did 40 on flys") is None
     assert p.resolve("111", "telegram", "default", "[Identified by voice: Dean] hi").id == "jesse"
     assert p.resolve("", "cli", "supernova---dean").id == "dean"
 

@@ -35,7 +35,7 @@ import yaml
 
 REGISTRY = Path("supernova_memory") / "people.yaml"
 # Platforms whose messages carry a trusted voice ID tag. Anywhere else the tag is just text someone typed.
-TAGGED_PLATFORMS = frozenset({"supernova_satellite"})
+TAGGED_PLATFORMS = frozenset({"supernova_intercom"})
 _SPEAKER_TAG = re.compile(r"^\s*\[\s*(?:Identified by voice|Speaker)\s*:\s*([^\]\n]{0,60}?)\s*\]", re.IGNORECASE)
 _MEMORY_BLOCK = re.compile(r"<memory-context>.*?</memory-context>\s*", re.DOTALL | re.IGNORECASE)
 

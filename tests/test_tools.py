@@ -12,17 +12,17 @@ tools = plugin("tools")
 def test_tools_act_for_whoever_the_turn_hook_saw(gym, helper, monkeypatch):
     monkeypatch.setattr(tools, "tracker", lambda: gym)
     monkeypatch.setattr(tools, "profile", lambda: "voice")
-    tools.on_turn(session_id="s1", user_message="[Identified by voice: Dean] 40 on flys", platform="supernova_satellite")
+    tools.on_turn(session_id="s1", user_message="[Identified by voice: Dean] 40 on flys", platform="supernova_intercom")
     helper.answers.append({"entries": [{"exercise": "Chest fly", "weight": 40}]})
     out = json.loads(tools.gym_log({"said": "40 on flys"}, session_id="s1"))
     assert out["success"] and out["person"] == "Dean"
 
-    tools.on_turn(session_id="s2", user_message="40 on flys", platform="supernova_satellite")
+    tools.on_turn(session_id="s2", user_message="40 on flys", platform="supernova_intercom")
     out = json.loads(tools.gym_log({"said": "40 on flys"}, session_id="s2"))
     assert not out["success"] and "ask them who they are" in out["error"]
     out = json.loads(tools.gym_log({"said": "40 on flys", "person": "Jesse"}, session_id="s2"))
     assert not out["success"] and "hasn't been named" in out["error"]      # the agent guessed
-    tools.on_turn(session_id="s2", user_message="It's Jesse", platform="supernova_satellite")
+    tools.on_turn(session_id="s2", user_message="It's Jesse", platform="supernova_intercom")
     helper.answers.append({"entries": [{"exercise": "Chest fly", "weight": 40}]})
     out = json.loads(tools.gym_log({"said": "40 on flys", "person": "Jesse"}, session_id="s2"))
     assert out["person"] == "Jesse"
@@ -58,11 +58,11 @@ def test_an_error_from_another_copy_of_the_plugin_is_passed_on(monkeypatch):
 def test_someone_who_says_who_they_are_is_logged_for(gym, helper, monkeypatch):
     monkeypatch.setattr(tools, "tracker", lambda: gym)
     monkeypatch.setattr(tools, "profile", lambda: "voice")
-    tools.on_turn(session_id="s4", user_message="It's Dean here. Did 40 minutes of yoga", platform="supernova_satellite")
+    tools.on_turn(session_id="s4", user_message="It's Dean here. Did 40 minutes of yoga", platform="supernova_intercom")
     helper.answers.append({"entries": [{"exercise": "Yoga", "minutes": 40}]})
     out = json.loads(tools.gym_log({"said": "Did 40 minutes of yoga"}, session_id="s4"))
     assert out["person"] == "Dean"
-    tools.on_turn(session_id="s5", user_message="Dean and I did yoga", platform="supernova_satellite")
+    tools.on_turn(session_id="s5", user_message="Dean and I did yoga", platform="supernova_intercom")
     out = json.loads(tools.gym_log({"said": "did yoga"}, session_id="s5"))
     assert out["error"].startswith("NOT LOGGED: nobody has been recognised")
 

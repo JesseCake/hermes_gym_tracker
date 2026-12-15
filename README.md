@@ -59,7 +59,7 @@ each person's own profiles and chat accounts. Without that registry, each profil
 
 At the start of every turn the plugin notes who sent the message (the `pre_llm_call` hook). In order:
 
-1. **On the household speakers** (`supernova_satellite`): the `[Identified by voice: Name]` tag that the
+1. **On the household speakers** (`supernova_intercom`): the `[Identified by voice: Name]` tag that the
    speakers' voice ID adds. The tag is trusted there only.
 2. **A chat account** listed for someone (`telegram:123456789`).
 3. **The profile's owner** (their own profile on the desktop, the web UI or the command line).
